@@ -2,21 +2,47 @@ name: release
 
 on:
   push:
-    tags:
-      - "v*"
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
 
 permissions:
   contents: write
 
 jobs:
-  build:
+  release:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
 
-      - uses: dtolnay/rust-toolchain@stable
+      - name: 读取版本号
+        id: v
+        shell: pwsh
+        run: |
+          $line = Select-String -Path Cargo.toml -Pattern '^version\s*=\s*"(.+)"' | Select-Object -First 1
+          $ver = $line.Matches[0].Groups[1].Value
+          "tag=v$ver" >> $env:GITHUB_OUTPUT
+          Write-Host "version = $ver"
 
-      - name: Cargo cache
+      - name: 检查该版本是否已发布
+        id: chk
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $found = gh release view ${{ steps.v.outputs.tag }} --json tagName 2>$null
+          if ($LASTEXITCODE -eq 0 -and $found) {
+            "skip=yes" >> $env:GITHUB_OUTPUT
+            Write-Host "${{ steps.v.outputs.tag }} 已存在，跳过构建"
+          } else {
+            "skip=no" >> $env:GITHUB_OUTPUT
+          }
+
+      - uses: dtolnay/rust-toolchain@stable
+        if: steps.chk.outputs.skip == 'no'
+
+      - name: Cargo 缓存
+        if: steps.chk.outputs.skip == 'no'
         uses: actions/cache@v4
         with:
           path: |
@@ -25,19 +51,23 @@ jobs:
             target
           key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
 
-      - name: Build release
+      - name: 构建发布版
+        if: steps.chk.outputs.skip == 'no'
         run: cargo build --release
 
-      - name: Package
+      - name: 打包
+        if: steps.chk.outputs.skip == 'no'
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path dist | Out-Null
           Copy-Item target\release\library_system.exe dist\LibrarySystem.exe
 
-      - name: Publish release
+      - name: 发布
+        if: steps.chk.outputs.skip == 'no'
         uses: softprops/action-gh-release@v2
         with:
-          name: 图书馆借阅系统 ${{ github.ref_name }}
+          tag_name: ${{ steps.v.outputs.tag }}
+          name: 图书馆借阅系统 ${{ steps.v.outputs.tag }}
           files: dist/LibrarySystem.exe
           generate_release_notes: true
         env:
