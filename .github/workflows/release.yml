@@ -30,13 +30,17 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          $found = gh release view ${{ steps.v.outputs.tag }} --json tagName 2>$null
+          $tag = '${{ steps.v.outputs.tag }}'
+          $found = gh release view $tag --json tagName 2>$null
           if ($LASTEXITCODE -eq 0 -and $found) {
             "skip=yes" >> $env:GITHUB_OUTPUT
-            Write-Host "${{ steps.v.outputs.tag }} 已存在，跳过构建"
+            Write-Host "$tag 已存在，跳过构建"
           } else {
             "skip=no" >> $env:GITHUB_OUTPUT
+            Write-Host "$tag 尚未发布，开始构建"
           }
+          # gh 在未找到时返回 1，不能让它把本步骤判为失败
+          exit 0
 
       - uses: dtolnay/rust-toolchain@stable
         if: steps.chk.outputs.skip == 'no'
@@ -61,6 +65,7 @@ jobs:
         run: |
           New-Item -ItemType Directory -Force -Path dist | Out-Null
           Copy-Item target\release\library_system.exe dist\LibrarySystem.exe
+          Get-Item dist\LibrarySystem.exe | Select-Object Name, Length
 
       - name: 发布
         if: steps.chk.outputs.skip == 'no'
