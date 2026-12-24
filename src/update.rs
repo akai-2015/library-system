@@ -101,16 +101,34 @@ pub fn download_and_apply(rel: &Release) -> Result<(), String> {
     std::fs::create_dir_all(&dir).map_err(|e| format!("创建临时目录失败：{e}"))?;
     let new_exe = dir.join("library-system-new.exe");
 
-    let resp = agent()
-        .get(&rel.url)
-        .call()
-        .map_err(|e| format!("下载失败：{e}"))?;
-    let mut buf: Vec<u8> = Vec::with_capacity(rel.size as usize);
-    resp.into_reader()
-        .read_to_end(&mut buf)
-        .map_err(|e| format!("下载中断：{e}"))?;
-    if buf.len() < 1024 * 512 {
-        return Err(format!("安装包异常（仅 {} 字节）", buf.len()));
+    // 下载：先直连 GitHub，国内网络常被阻断，再依次走加速镜像
+    const MIRRORS: [&str; 4] = [
+        "",
+        "https://gh-proxy.com/",
+        "https://ghproxy.net/",
+        "https://gh.llkk.cc/",
+    ];
+    let mut buf: Vec<u8> = Vec::new();
+    let mut last_err = String::from("没有可用的下载地址");
+    for prefix in MIRRORS {
+        let url = format!("{prefix}{}", rel.url);
+        match agent().get(&url).call() {
+            Ok(resp) => {
+                let mut cand: Vec<u8> = Vec::with_capacity(rel.size.max(1024) as usize);
+                match resp.into_reader().read_to_end(&mut cand) {
+                    Ok(_) if cand.len() as u64 >= 512 * 1024 => {
+                        buf = cand;
+                        break;
+                    }
+                    Ok(_) => last_err = format!("安装包异常（仅 {} 字节）", cand.len()),
+                    Err(e) => last_err = format!("下载中断：{e}"),
+                }
+            }
+            Err(e) => last_err = format!("{e}"),
+        }
+    }
+    if buf.is_empty() {
+        return Err(format!("下载失败：{last_err}"));
     }
     std::fs::write(&new_exe, &buf).map_err(|e| format!("写入安装包失败：{e}"))?;
 

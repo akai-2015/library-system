@@ -1,6 +1,6 @@
 [package]
 name = "library_system"
-version = "1.0.0"
+version = "1.0.1"
 edition = "2024"
 description = "图书馆借阅系统 · Rust 单机版"
 
@@ -21,4 +21,3 @@ winres = "0.1.12"
 
 [profile.release]
 strip = true
-
