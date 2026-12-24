@@ -1,0 +1,13 @@
+/target
+/library.db
+/library.db-wal
+/library.db-shm
+/*.db
+/*.db-wal
+/*.db-shm
+/*.exe
+/*.lnk
+/shot*.png
+/selftest.json
+/update-check.json
+/build-log.txt
